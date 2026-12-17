@@ -1,0 +1,74 @@
+# =====================================================================
+# 3 shard PostgreSQL + 1 database koordinator 2PC + 1 API Node.js
+#
+#   docker compose up -d --build                  -> konfigurasi 3 shard (default)
+#   SHARD_COUNT=2 docker compose up -d app        -> API hanya memakai shard1-2
+#   SHARD_COUNT=1 docker compose up -d app        -> API hanya memakai shard1
+#   (setelah mengganti SHARD_COUNT jalankan ulang seed agar data dibagi ulang)
+# =====================================================================
+x-shard: &shard
+  image: postgres:16-alpine
+  # max_prepared_transactions > 0 WAJIB agar PREPARE TRANSACTION (2PC) bisa dipakai
+  command: ["postgres", "-c", "max_prepared_transactions=100", "-c", "max_connections=200", "-c", "shared_buffers=128MB"]
+  environment:
+    POSTGRES_USER: app
+    POSTGRES_PASSWORD: app
+    POSTGRES_DB: shop
+  volumes:
+    - ./app/sql/shard-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U app -d shop"]
+    interval: 3s
+    timeout: 3s
+    retries: 30
+
+services:
+  shard1:
+    <<: *shard
+    container_name: shard1
+    ports: ["5433:5432"]
+
+  shard2:
+    <<: *shard
+    container_name: shard2
+    ports: ["5434:5432"]
+
+  shard3:
+    <<: *shard
+    container_name: shard3
+    ports: ["5435:5432"]
+
+  coordinator:
+    image: postgres:16-alpine
+    container_name: coordinator
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: app
+      POSTGRES_DB: coord
+    volumes:
+      - ./app/sql/coordinator-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app -d coord"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    ports: ["5436:5432"]
+
+  app:
+    build: ./app
+    container_name: app
+    ports: ["3000:3000"]
+    environment:
+      PORT: 3000
+      SHARD_COUNT: ${SHARD_COUNT:-3}
+      SHARD_URLS: postgres://app:app@shard1:5432/shop,postgres://app:app@shard2:5432/shop,postgres://app:app@shard3:5432/shop
+      COORDINATOR_URL: postgres://app:app@coordinator:5432/coord
+      POOL_MAX: 20
+      PREPARED_TIMEOUT_MS: 15000
+      RECOVERY_INTERVAL_MS: 5000
+    depends_on:
+      shard1: { condition: service_healthy }
+      shard2: { condition: service_healthy }
+      shard3: { condition: service_healthy }
+      coordinator: { condition: service_healthy }
+    restart: unless-stopped

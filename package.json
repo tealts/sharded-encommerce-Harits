@@ -1,0 +1,19 @@
+{
+  "name": "sharded-ecommerce",
+  "private": true,
+  "description": "Tugas Basis Data Terdistribusi: e-commerce dengan 3 shard PostgreSQL, scatter-gather, dan 2PC",
+  "scripts": {
+    "up": "docker compose up -d --build",
+    "seed": "docker compose exec -T app node scripts/seed.js",
+    "down": "docker compose down -v",
+    "bench": "node scripts/benchmark.js",
+    "failtest": "node scripts/failure-test.js",
+    "demo": "node scripts/demo.js"
+  },
+  "devDependencies": {
+    "autocannon": "^8.0.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
